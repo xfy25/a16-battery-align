@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">A16 Status Icon Align</string>
+    <string name="app_desc">Aligns the battery cluster with the status bar icons. Tune with: setprop persist.xfy.battery_dy 1.7</string>
+</resources>

@@ -1,0 +1,12 @@
+src/main/java/com/xfy/a16battery/BatteryAlignModule.java
+src/stubs/io/github/libxposed/annotation/SinceApi.java
+src/stubs/androidx/annotation/RequiresApi.java
+src/stubs/androidx/annotation/Nullable.java
+src/stubs/androidx/annotation/NonNull.java
+build/libxposed-src/io/github/libxposed/api/XposedModuleInterface.java
+build/libxposed-src/io/github/libxposed/api/error/HookFailedError.java
+build/libxposed-src/io/github/libxposed/api/error/XposedFrameworkError.java
+build/libxposed-src/io/github/libxposed/api/XposedInterface.java
+build/libxposed-src/io/github/libxposed/api/XposedInterfaceWrapper.java
+build/libxposed-src/io/github/libxposed/api/package-info.java
+build/libxposed-src/io/github/libxposed/api/XposedModule.java
