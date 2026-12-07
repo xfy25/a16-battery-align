@@ -46,10 +46,11 @@ xargs "$BT/d8" --lib "$ANDROID_JAR" --min-api 31 --output "$OUT" < "$OUT/classes
 
 echo "== resources"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
+# the compiled resources go in as a positional argument: -R is the overlay flag
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml \
   --min-sdk-version 31 --target-sdk-version 35 \
-  -R "$OUT/res.zip"
+  "$OUT/res.zip"
 
 echo "== packaging"
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
