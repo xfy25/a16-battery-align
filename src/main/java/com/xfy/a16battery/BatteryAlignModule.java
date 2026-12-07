@@ -27,7 +27,19 @@ public class BatteryAlignModule extends XposedModule {
     private static final float DEFAULT_DP = 1.7f;
 
     @Override
+    public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
+        log(4, TAG, "module loaded in process " + param.getProcessName()
+                + " (systemServer=" + param.isSystemServer() + ")");
+    }
+
+    @Override
+    public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
+        log(4, TAG, "package loaded: " + param.getPackageName());
+    }
+
+    @Override
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
+        log(4, TAG, "package ready: " + param.getPackageName());
         if (!SYSTEM_UI.equals(param.getPackageName())) {
             return;
         }
