@@ -1,6 +1,10 @@
 package com.xfy.a16battery;
 
-import android.content.res.Resources;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
 import android.view.View;
 
 import java.lang.reflect.Constructor;
@@ -11,20 +15,29 @@ import io.github.libxposed.api.XposedModuleInterface;
 /**
  * Nudges the battery cluster in the status bar so it lines up with the signal / Wi-Fi icons.
  *
- * The percentage text sits a few pixels lower than the icon row because it is laid out from a
- * text bounding box. Translating the whole BatteryMeterView is enough and leaves the layout alone.
+ * Only the charging state needs it: with the charging bolt present the cluster sits a couple of
+ * pixels lower than the icon row. Two independent offsets are read from system properties so they
+ * can be tuned without rebuilding:
  *
- * The offset is read from a system property so it can be tuned without rebuilding:
- *   setprop persist.xfy.battery_dy <dp>   (positive moves the battery up)
- * followed by a SystemUI restart.
+ *   setprop persist.xfy.battery_dy_charging <dp>   applied while charging (positive = move up)
+ *   setprop persist.xfy.battery_dy <dp>            applied otherwise, default 0 (no change)
+ *
+ * Restart SystemUI after changing either value.
+ *
+ * The charging state comes from ACTION_BATTERY_CHANGED rather than a ROM-internal method, so the
+ * module keeps working if the view's update methods get renamed.
  */
 public class BatteryAlignModule extends XposedModule {
 
     private static final String TAG = "A16BatteryAlign";
     private static final String TARGET = "com.android.systemui.battery.BatteryMeterView";
     private static final String SYSTEM_UI = "com.android.systemui";
-    private static final String PROP = "persist.xfy.battery_dy";
-    private static final float DEFAULT_DP = 1.7f;
+
+    private static final String PROP_CHARGING = "persist.xfy.battery_dy_charging";
+    private static final String PROP_NORMAL = "persist.xfy.battery_dy";
+
+    private static final float DEFAULT_CHARGING_DP = 1.7f;
+    private static final float DEFAULT_NORMAL_DP = 0.0f;
 
     @Override
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
@@ -43,7 +56,7 @@ public class BatteryAlignModule extends XposedModule {
                         if (self instanceof View) {
                             final View view = (View) self;
                             // attach after inflation so the parent layout is ready
-                            view.post(() -> applyOffset(view));
+                            view.post(() -> watchBattery(view));
                         }
                         return result;
                     });
@@ -58,23 +71,53 @@ public class BatteryAlignModule extends XposedModule {
         }
     }
 
-    private void applyOffset(View view) {
+    private void watchBattery(final View view) {
         try {
-            float dp = readOffsetDp();
-            Resources res = view.getResources();
-            float px = dp * res.getDisplayMetrics().density;
-            view.setTranslationY(-px);
-            log(4, TAG, "battery offset " + dp + "dp (" + px + "px)");
+            final Context ctx = view.getContext();
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent intent) {
+                    apply(view, isCharging(intent));
+                }
+            };
+            // the sticky broadcast is delivered immediately, so the first state is covered too
+            ctx.registerReceiver(receiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            log(4, TAG, "watching battery state");
         } catch (Throwable t) {
-            log(6, TAG, "applyOffset failed", t);
+            log(6, TAG, "watchBattery failed", t);
         }
     }
 
-    private float readOffsetDp() {
+    private static boolean isCharging(Intent intent) {
+        if (intent == null) {
+            return false;
+        }
+        int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
+        if (status == BatteryManager.BATTERY_STATUS_CHARGING
+                || status == BatteryManager.BATTERY_STATUS_FULL) {
+            return true;
+        }
+        return intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
+    private void apply(View view, boolean charging) {
+        try {
+            float dp = charging
+                    ? readDp(PROP_CHARGING, DEFAULT_CHARGING_DP)
+                    : readDp(PROP_NORMAL, DEFAULT_NORMAL_DP);
+            float px = dp * view.getResources().getDisplayMetrics().density;
+            view.setTranslationY(-px);
+            log(4, TAG, (charging ? "charging" : "normal") + " offset " + dp + "dp (" + px + "px)");
+        } catch (Throwable t) {
+            log(6, TAG, "apply failed", t);
+        }
+    }
+
+    private float readDp(String key, float fallback) {
         try {
             Class<?> sp = Class.forName("android.os.SystemProperties");
             Object value = sp.getMethod("get", String.class, String.class)
-                    .invoke(null, PROP, String.valueOf(DEFAULT_DP));
+                    .invoke(null, key, String.valueOf(fallback));
             if (value instanceof String) {
                 String raw = ((String) value).trim();
                 if (!raw.isEmpty()) {
@@ -84,6 +127,6 @@ public class BatteryAlignModule extends XposedModule {
         } catch (Throwable ignored) {
             // fall through to the default
         }
-        return DEFAULT_DP;
+        return fallback;
     }
 }
