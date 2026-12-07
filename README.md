@@ -10,14 +10,19 @@ leaving the layout untouched.
 Measured on a 1080x2400 display: the clock and icons centre on y=68, the battery percentage
 centred on y=72.5. A 1.7dp lift brings it to y=68.
 
-## Tune the offset without rebuilding
+The offset is applied **only while charging**. With the charging bolt in the cluster it sits a few
+pixels lower than the icon row; at rest the layout is already correct, so no offset is applied.
+
+## Tune the offsets without rebuilding
 
 ```sh
-su -c 'setprop persist.xfy.battery_dy 1.7'   # dp, positive lifts the battery up
+su -c 'setprop persist.xfy.battery_dy_charging 1.7'   # while charging (positive = move up)
+su -c 'setprop persist.xfy.battery_dy 0'              # everything else, defaults to 0
 su -c 'pkill -f com.android.systemui'
 ```
 
-`0` disables the effect. The property is read every time a `BatteryMeterView` is inflated.
+The charging state comes from `ACTION_BATTERY_CHANGED`, so plugging in and out takes effect
+immediately without restarting SystemUI.
 
 ## Requirements
 
