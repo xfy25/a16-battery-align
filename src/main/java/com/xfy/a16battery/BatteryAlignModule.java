@@ -99,7 +99,11 @@ public class BatteryAlignModule extends XposedModule {
             int hooked = 0;
             for (Method m : c.getDeclaredMethods()) {
                 String name = m.getName();
-                if (!"onFinishInflate".equals(name) && !name.startsWith("reloadDimens")) {
+                // onFinishInflate only fires on the root view of an inflated layout, and this view
+                // is a child inside system_icons.xml, so onLayout is the reliable anchor.
+                if (!"onLayout".equals(name)
+                        && !"onFinishInflate".equals(name)
+                        && !name.startsWith("reloadDimens")) {
                     continue;
                 }
                 hook(m).intercept(chain -> {
