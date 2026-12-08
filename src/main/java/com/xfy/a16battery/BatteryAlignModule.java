@@ -8,6 +8,8 @@ import android.os.BatteryManager;
 import android.view.View;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface;
@@ -35,6 +37,7 @@ public class BatteryAlignModule extends XposedModule {
 
     private static final String PROP_CHARGING = "persist.xfy.battery_dy_charging";
     private static final String PROP_NORMAL = "persist.xfy.battery_dy";
+    private static final String PROP_HIDE_NONDATA_SIM = "persist.xfy.hide_nondata_sim";
 
     private static final float DEFAULT_CHARGING_DP = 1.7f;
     private static final float DEFAULT_NORMAL_DP = 0.0f;
@@ -68,6 +71,54 @@ public class BatteryAlignModule extends XposedModule {
             log(4, TAG, "hooked " + hooked + " constructor(s) of " + TARGET);
         } catch (Throwable t) {
             log(6, TAG, "failed to hook " + TARGET, t);
+        }
+
+        hookMobileVisibility(cl);
+    }
+
+    /**
+     * A SIM that is not the active data subscription keeps its signal icon hidden. MobileState
+     * carries defaultDataOff (set by MobileSignalController.checkDefaultData) and ConnectivityState
+     * has the enabled flag the status bar uses to decide whether to draw the icon.
+     */
+    private void hookMobileVisibility(ClassLoader cl) {
+        if (readDp(PROP_HIDE_NONDATA_SIM, 1.0f) <= 0f) {
+            log(4, TAG, "hiding non-data SIM is disabled");
+            return;
+        }
+        final String controller = "com.android.systemui.statusbar.connectivity.MobileSignalController";
+        try {
+            Class<?> cls = Class.forName(controller, false, cl);
+            Method target = null;
+            for (Method m : cls.getDeclaredMethods()) {
+                if ("notifyListeners".equals(m.getName()) && m.getParameterCount() == 1) {
+                    target = m;
+                    break;
+                }
+            }
+            if (target == null) {
+                log(6, TAG, "notifyListeners not found on " + controller);
+                return;
+            }
+            final Field fState = cls.getField("mCurrentState");
+            final Method m = target;
+            hook(m).intercept(chain -> {
+                try {
+                    Object controllerObj = chain.getThisObject();
+                    Object state = fState.get(controllerObj);
+                    if (state != null) {
+                        Class<?> stateCls = state.getClass();
+                        boolean dataOff = stateCls.getField("defaultDataOff").getBoolean(state);
+                        stateCls.getField("enabled").setBoolean(state, !dataOff);
+                    }
+                } catch (Throwable t) {
+                    log(6, TAG, "mobile visibility hook failed", t);
+                }
+                return chain.proceed();
+            });
+            log(4, TAG, "hooked " + controller + "#" + m.getName());
+        } catch (Throwable t) {
+            log(6, TAG, "failed to hook " + controller, t);
         }
     }
 
