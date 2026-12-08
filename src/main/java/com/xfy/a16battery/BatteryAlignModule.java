@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
 import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -42,6 +43,10 @@ public class BatteryAlignModule extends XposedModule {
     private static final String PROP_ICON_SPACING = "persist.xfy.icon_spacing_dp";
     /** non-zero restores the stock "hide overflowing icons behind a dot" behaviour */
     private static final String PROP_RESTRICT_ICONS = "persist.xfy.restrict_status_icons";
+    /** extra gap between the Wi-Fi icon and the mobile signal icon, in dp */
+    private static final String PROP_WIFI_MOBILE_GAP = "persist.xfy.wifi_mobile_gap_dp";
+    /** debug: log the children of StatusIconContainer */
+    private static final String PROP_DUMP_CHILDREN = "persist.xfy.dump_children";
 
     private static final float DEFAULT_CHARGING_DP = 1.7f;
     private static final float DEFAULT_NORMAL_DP = 0.0f;
@@ -114,13 +119,14 @@ public class BatteryAlignModule extends XposedModule {
     private void applyIconContainer(Object self) {
         try {
             Class<?> c = self.getClass();
-            float density = ((View) self).getResources().getDisplayMetrics().density;
+            View container = (View) self;
+            float density = container.getResources().getDisplayMetrics().density;
 
             boolean restrict = readDp(PROP_RESTRICT_ICONS, 0f) > 0f;
             java.lang.reflect.Field fRestrict = c.getDeclaredField("mShouldRestrictIcons");
             if (fRestrict.getBoolean(self) != restrict) {
                 fRestrict.setBoolean(self, restrict);
-                ((View) self).requestLayout();
+                container.requestLayout();
             }
 
             float spacingDp = readDp(PROP_ICON_SPACING, 0f);
@@ -128,10 +134,49 @@ public class BatteryAlignModule extends XposedModule {
             java.lang.reflect.Field fSpacing = c.getDeclaredField("mIconSpacing");
             if (fSpacing.getInt(self) != spacingPx) {
                 fSpacing.setInt(self, spacingPx);
-                ((View) self).requestLayout();
+                container.requestLayout();
             }
+
+            boolean dump = readDp(PROP_DUMP_CHILDREN, 0f) > 0f;
+            applyWifiMobileGap(container, Math.round(readDp(PROP_WIFI_MOBILE_GAP, 0f) * density), dump);
         } catch (Throwable t) {
             log(6, TAG, "applyIconContainer failed", t);
+        }
+    }
+
+    /**
+     * Adds horizontal space between the Wi-Fi icon and the mobile signal icon only, leaving every
+     * other gap at the ROM default. The gap is produced by giving the view whose class name
+     * contains "wifi" an end margin.
+     */
+    private void applyWifiMobileGap(View container, int gapPx, boolean dump) {
+        if (!(container instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup group = (ViewGroup) container;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            String name = child.getClass().getName();
+            if (dump) {
+                log(4, TAG, "child " + i + " " + name
+                        + " id=0x" + Integer.toHexString(child.getId())
+                        + " vis=" + child.getVisibility());
+            }
+            if (!name.toLowerCase().contains("wifi")) {
+                continue;
+            }
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                if (mlp.getMarginEnd() != gapPx) {
+                    mlp.setMarginEnd(gapPx);
+                    child.setLayoutParams(mlp);
+                    child.requestLayout();
+                    log(4, TAG, "wifi end margin -> " + gapPx + "px");
+                }
+            } else {
+                log(6, TAG, "wifi child layout params are not margins: " + lp);
+            }
         }
     }
 
