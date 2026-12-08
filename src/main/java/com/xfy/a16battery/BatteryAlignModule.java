@@ -38,6 +38,10 @@ public class BatteryAlignModule extends XposedModule {
     private static final String PROP_CHARGING = "persist.xfy.battery_dy_charging";
     private static final String PROP_NORMAL = "persist.xfy.battery_dy";
     private static final String PROP_HIDE_NONDATA_SIM = "persist.xfy.hide_nondata_sim";
+    /** <StatusIconContainer> horizontal spacing in dp; 0 keeps the ROM default */
+    private static final String PROP_ICON_SPACING = "persist.xfy.icon_spacing_dp";
+    /** non-zero restores the stock "hide overflowing icons behind a dot" behaviour */
+    private static final String PROP_RESTRICT_ICONS = "persist.xfy.restrict_status_icons";
 
     private static final float DEFAULT_CHARGING_DP = 1.7f;
     private static final float DEFAULT_NORMAL_DP = 0.0f;
@@ -74,6 +78,61 @@ public class BatteryAlignModule extends XposedModule {
         }
 
         hookMobileVisibility(cl);
+        hookStatusIconContainer(cl);
+    }
+
+    /**
+     * StatusIconContainer decides whether the right-hand icons are allowed to be hidden behind an
+     * overflow dot. mShouldRestrictIcons comes from a layout attribute, so it can only be changed
+     * here; mIconSpacing normally comes from status_bar_system_icon_spacing, which is now driven by
+     * a property so the spacing can be tuned without rebuilding anything.
+     */
+    private void hookStatusIconContainer(ClassLoader cl) {
+        final String cls = "com.android.systemui.statusbar.phone.StatusIconContainer";
+        try {
+            Class<?> c = Class.forName(cls, false, cl);
+            int hooked = 0;
+            for (Method m : c.getDeclaredMethods()) {
+                String name = m.getName();
+                if (!"onFinishInflate".equals(name) && !name.startsWith("reloadDimens")) {
+                    continue;
+                }
+                hook(m).intercept(chain -> {
+                    Object result = chain.proceed();
+                    Object self = chain.getThisObject();
+                    applyIconContainer(self);
+                    return result;
+                });
+                hooked++;
+            }
+            log(4, TAG, "hooked " + hooked + " method(s) of " + cls);
+        } catch (Throwable t) {
+            log(6, TAG, "failed to hook " + cls, t);
+        }
+    }
+
+    private void applyIconContainer(Object self) {
+        try {
+            Class<?> c = self.getClass();
+            float density = ((View) self).getResources().getDisplayMetrics().density;
+
+            boolean restrict = readDp(PROP_RESTRICT_ICONS, 0f) > 0f;
+            java.lang.reflect.Field fRestrict = c.getDeclaredField("mShouldRestrictIcons");
+            if (fRestrict.getBoolean(self) != restrict) {
+                fRestrict.setBoolean(self, restrict);
+                ((View) self).requestLayout();
+            }
+
+            float spacingDp = readDp(PROP_ICON_SPACING, 0f);
+            int spacingPx = Math.round(spacingDp * density);
+            java.lang.reflect.Field fSpacing = c.getDeclaredField("mIconSpacing");
+            if (fSpacing.getInt(self) != spacingPx) {
+                fSpacing.setInt(self, spacingPx);
+                ((View) self).requestLayout();
+            }
+        } catch (Throwable t) {
+            log(6, TAG, "applyIconContainer failed", t);
+        }
     }
 
     /**
