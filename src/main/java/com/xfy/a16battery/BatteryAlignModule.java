@@ -150,8 +150,11 @@ public class BatteryAlignModule extends XposedModule {
 
     /**
      * Adds horizontal space between the Wi-Fi icon and the mobile signal icon only, leaving every
-     * other gap at the ROM default. The gap is produced by giving the view whose class name
-     * contains "wifi" an end margin.
+     * other gap at the ROM default.
+     *
+     * Children of StatusIconContainer, as dumped from this ROM: the Wi-Fi icon is a
+     * SingleBindableStatusBarIconView and the mobile signal is a ModernStatusBarMobileView. Only the
+     * latter has a stable class name, so the gap is produced by its start margin.
      */
     private void applyWifiMobileGap(View container, int gapPx, boolean dump) {
         if (!(container instanceof ViewGroup)) {
@@ -166,20 +169,20 @@ public class BatteryAlignModule extends XposedModule {
                         + " id=0x" + Integer.toHexString(child.getId())
                         + " vis=" + child.getVisibility());
             }
-            if (!name.toLowerCase().contains("wifi")) {
+            if (!name.contains("ModernStatusBarMobileView")) {
                 continue;
             }
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                if (mlp.getMarginEnd() != gapPx) {
-                    mlp.setMarginEnd(gapPx);
+                if (mlp.getMarginStart() != gapPx) {
+                    mlp.setMarginStart(gapPx);
                     child.setLayoutParams(mlp);
                     child.requestLayout();
-                    log(4, TAG, "wifi end margin -> " + gapPx + "px");
+                    log(4, TAG, "mobile start margin -> " + gapPx + "px");
                 }
             } else {
-                log(6, TAG, "wifi child layout params are not margins: " + lp);
+                log(6, TAG, "mobile child layout params are not margins: " + lp);
             }
         }
     }
